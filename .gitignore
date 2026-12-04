@@ -1,0 +1,17 @@
+# Dependencies & build outputs
+frontend/node_modules/
+frontend/dist/
+backend/target/
+
+# SQLite runtime databases
+backend/data/*.db
+backend/data/*.db-journal
+backend/data/*.db-wal
+
+# IDE & OS files
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.log
