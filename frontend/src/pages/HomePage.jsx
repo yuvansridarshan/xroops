@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Video,
   Footprints,
   ScanEye,
   Zap,
@@ -17,6 +18,13 @@ import { coachApi } from '../api/client';
 import { SafetyBanner } from '../components/TrackingBadge';
 
 const MODULES = [
+  {
+    to: '/video-analysis',
+    title: 'AI Video Gameplay Coach',
+    subtitle: 'Upload your match or practice video — detects how you play, every posture/movement mistake with timestamps, and exact correction drills.',
+    badge: 'Main Feature · Video AI',
+    icon: Video,
+  },
   {
     to: '/xr-footwork',
     title: 'XR Footwork Trainer',
@@ -80,13 +88,17 @@ export default function HomePage() {
           </p>
 
           <div className="flex flex-wrap gap-3 pt-1">
-            <Link to="/xr-footwork" className="btn-neon">
-              <Footprints className="h-4 w-4" />
+            <Link to="/video-analysis" className="btn-neon">
+              <Video className="h-4 w-4" />
+              Upload Playing Video
+            </Link>
+            <Link to="/xr-footwork" className="btn-secondary">
+              <Footprints className="h-4 w-4 text-neon-400" />
               Start XR Footwork
             </Link>
             <Link to="/posture" className="btn-secondary">
               <ScanEye className="h-4 w-4 text-neon-400" />
-              Analyze Posture
+              Live Posture
             </Link>
             <Link to="/dashboard" className="btn-secondary">
               <BarChart3 className="h-4 w-4 text-sky-400" />

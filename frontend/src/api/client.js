@@ -140,6 +140,12 @@ export const coachApi = {
       () => localFallbackApi.analyzeCoverage(payload)
     ),
 
+  analyzeVideo: (payload) =>
+    withFallback(
+      () => apiRequest('/training/video/analyze', { method: 'POST', body: JSON.stringify(payload) }),
+      () => localFallbackApi.analyzeVideo(payload)
+    ),
+
   getSessions: (filters = {}) =>
     withFallback(
       () => {

@@ -492,6 +492,284 @@ export const localFallbackApi = {
 
   analyzeCoverage: async (req) => analyzeCoverageInternal(req),
 
+  analyzeVideo: async (req) => {
+    const title = req.videoTitle?.trim() || 'Uploaded Badminton Gameplay';
+    const frames = req.frames || [];
+    const totalFrames = frames.length;
+    const stanceLabels = {
+      SMASH: 'Overhead Smash',
+      SERVE: 'Serve',
+      LUNGE: 'Net Lunge',
+      DEFENSIVE_STANCE: 'Defensive Stance',
+    };
+
+    const actionScores = { SMASH: [], SERVE: [], LUNGE: [], DEFENSIVE_STANCE: [] };
+    const faultMap = {};
+    const strengthCounts = {};
+    const postureScores = [];
+    const xs = [];
+    let validFrames = 0;
+    let lowConf = 0;
+    let confSum = 0;
+    let travel = 0;
+    let prevPos = null;
+
+    for (const f of frames) {
+      if (!f) continue;
+      confSum += f.confidence || 0;
+      if ((f.confidence || 0) < 0.48 || !f.angles) {
+        lowConf++;
+        continue;
+      }
+      const stance = stanceLabels[f.detectedAction] ? f.detectedAction : 'DEFENSIVE_STANCE';
+      const evalRes = await localFallbackApi.analyzePosture({
+        playerId: req.playerId,
+        stanceType: stance,
+        dominantHand: req.dominantHand,
+        difficulty: req.difficulty,
+        dataSource: req.dataSource,
+        durationSeconds: 0,
+        angles: f.angles,
+        saveSession: false,
+      });
+      if (!evalRes.validMeasurement) {
+        lowConf++;
+        continue;
+      }
+      validFrames++;
+      postureScores.push(evalRes.postureScore);
+      actionScores[stance].push(evalRes.postureScore);
+
+      if (f.normalizedX != null && f.normalizedY != null) {
+        const nx = clamp(f.normalizedX, 0, 1);
+        const ny = clamp(f.normalizedY, 0, 1);
+        xs.push(nx);
+        if (prevPos) {
+          const step = dist(prevPos.x, prevPos.y, nx, ny);
+          if (step <= 0.45) travel += step;
+        }
+        prevPos = { x: nx, y: ny };
+      }
+
+      Object.values(evalRes.jointEvaluations || {}).forEach((je) => {
+        if (je.status === 'INCORRECT' && je.measuredValue != null) {
+          const dir = je.measuredValue < je.idealMin ? 'LOW' : 'HIGH';
+          const key = `${stance}:${je.jointName}:${dir}`;
+          if (!faultMap[key]) {
+            faultMap[key] = { stance, jointKey: je.jointName, dir, je, count: 0, sumVal: 0, sumScore: 0, ts: [] };
+          }
+          const acc = faultMap[key];
+          acc.count++;
+          acc.sumVal += je.measuredValue;
+          acc.sumScore += je.score;
+          const rTs = Math.round(f.timestampSec * 10) / 10;
+          if (!acc.ts.length || rTs - acc.ts[acc.ts.length - 1] >= 1.2) {
+            if (acc.ts.length < 8) acc.ts.push(rTs);
+          }
+        } else if (je.status === 'CORRECT') {
+          const sk = `${stance}:${je.label}`;
+          strengthCounts[sk] = (strengthCounts[sk] || 0) + 1;
+        }
+      });
+    }
+
+    const avgConf = totalFrames ? round2(confSum / totalFrames) : 0;
+    if (validFrames === 0) {
+      return {
+        videoTitle: title,
+        overallScore: 0,
+        playingStyle: 'Insufficient Pose Visibility',
+        playingStyleSummary: 'Player body could not be tracked clearly in this video. Record from behind the baseline with clear lighting.',
+        totalFramesAnalyzed: totalFrames,
+        validFramesCount: 0,
+        lowConfidenceFramesCount: lowConf,
+        averageConfidence: avgConf,
+        postureScore: 0,
+        movementActivityScore: 0,
+        recoveryBalanceScore: 0,
+        actionBreakdown: {},
+        mistakes: [],
+        strengths: [],
+        practicePlan: ['Re-record with full head-to-ankle player visibility and clear lighting.'],
+        dataSource: req.dataSource || 'CAMERA',
+        savedSessionId: null,
+      };
+    }
+
+    const postureScore = round2(postureScores.reduce((a, b) => a + b, 0) / postureScores.length);
+    const avgStep = xs.length > 1 ? travel / (xs.length - 1) : 0;
+    const movementActivityScore = round2(clamp((avgStep / 0.065) * 100, 28, 100));
+
+    let recoveryBalanceScore = 75;
+    let leftShare = 0.5;
+    let rightShare = 0.5;
+    if (xs.length >= 4) {
+      const leftC = xs.filter((x) => x < 0.45).length;
+      const rightC = xs.filter((x) => x > 0.55).length;
+      const centerC = xs.length - leftC - rightC;
+      leftShare = leftC / xs.length;
+      rightShare = rightC / xs.length;
+      const centerShare = centerC / xs.length;
+      recoveryBalanceScore = round2(
+        clamp(100 - Math.abs(leftShare - rightShare) * 120, 30, 100) * 0.6 +
+          (centerShare >= 0.18 ? 95 : clamp(45 + centerShare * 250, 45, 95)) * 0.4
+      );
+    }
+
+    const actionBreakdown = {};
+    Object.entries(actionScores).forEach(([k, arr]) => {
+      if (!arr.length) return;
+      actionBreakdown[k] = {
+        action: k,
+        label: stanceLabels[k],
+        frameCount: arr.length,
+        sharePct: round2((arr.length * 100) / validFrames),
+        averageScore: round2(arr.reduce((a, b) => a + b, 0) / arr.length),
+      };
+    });
+
+    const mistakes = Object.values(faultMap).map((acc, i) => {
+      const avgScore = acc.sumScore / acc.count;
+      const ratio = acc.count / validFrames;
+      const severity = avgScore < 58 || (ratio >= 0.3 && acc.count >= 3) ? 'HIGH' : avgScore < 76 || ratio >= 0.15 || acc.count >= 2 ? 'MEDIUM' : 'LOW';
+      const stLabel = stanceLabels[acc.stance];
+      const verb = acc.dir === 'LOW' ? 'Too Low' : 'Too High';
+      let titleTxt = `${acc.je.label} ${verb} in ${stLabel}`;
+      let category = 'Posture Biomechanics';
+      let impact = `Deviating outside ${acc.je.idealMin}–${acc.je.idealMax}${acc.je.unit} reduces stroke power and recovery speed.`;
+      let drill = `Practice ${stLabel} in AI Posture live mode until ${acc.je.label.toLowerCase()} stays neon green.`;
+
+      if (acc.jointKey === 'elbowAngle' && acc.stance === 'SMASH' && acc.dir === 'LOW') {
+        titleTxt = 'Low Smash Contact Point (Bent Hitting Elbow)';
+        category = 'Overhead Technique';
+        impact = 'Hitting with a cramped elbow flattens your smash trajectory into the net or mid-court.';
+        drill = 'Do 20 slow shadow overhead swings reaching full high contact (115–168°) before forearm pronation.';
+      } else if (acc.jointKey === 'kneeAngle' && acc.stance === 'DEFENSIVE_STANCE' && acc.dir === 'HIGH') {
+        titleTxt = 'Standing Too Upright in Defensive Ready Stance';
+        category = 'Defensive Readiness';
+        impact = 'Straight legs raise your center of gravity and delay lateral reaction against smashes.';
+        drill = 'Hold an athletic 120–145° knee bend on the balls of your feet between every rally shot.';
+      } else if (acc.jointKey === 'kneeAngle' && acc.stance === 'LUNGE' && acc.dir === 'HIGH') {
+        titleTxt = 'Shallow Net Lunge (Insufficient Knee Bend)';
+        category = 'Lunge & Reach';
+        impact = 'Staying upright shortens net reach and forces lower-back bending instead of leg drive.';
+        drill = 'Run 3×8 heel-first net lunges sinking the lead knee to 95–115° while keeping chest upright.';
+      } else if (acc.jointKey === 'torsoLeanAngle' && acc.dir === 'HIGH') {
+        titleTxt = `Excessive Torso Lean During ${stLabel}`;
+        category = 'Balance & Recovery';
+        impact = 'Collapsing forward throws momentum off balance and slows center-base recovery.';
+        drill = 'Engage core muscles to stack shoulders over hips during lunges and overhead finishes.';
+      }
+
+      return {
+        id: `M-${i + 1}`,
+        title: titleTxt,
+        category,
+        severity,
+        stance: stLabel,
+        occurrenceCount: acc.count,
+        timestampsSec: acc.ts,
+        measuredSummary: `Avg ${round2(acc.sumVal / acc.count)}${acc.je.unit} across ${acc.count} frame(s)`,
+        idealRange: `${acc.je.idealMin}–${acc.je.idealMax}${acc.je.unit}`,
+        impactExplanation: impact,
+        correctionInstruction: acc.je.instruction,
+        recommendedDrill: drill,
+      };
+    });
+
+    if (xs.length >= 6 && movementActivityScore < 55) {
+      mistakes.push({
+        id: `M-${mistakes.length + 1}`,
+        title: 'Static Footwork / Late Split-Step',
+        category: 'Footwork & Mobility',
+        severity: 'MEDIUM',
+        stance: 'Full Rally',
+        occurrenceCount: xs.length,
+        timestampsSec: [round2(frames[0].timestampSec || 0)],
+        measuredSummary: `Low court displacement (activity ${movementActivityScore}/100)`,
+        idealRange: 'Active split-step & push-off between shots',
+        impactExplanation: 'Standing flat-footed delays your first step to drop shots and deep clears.',
+        correctionInstruction: 'Time a light split-step hop just before opponent contact and stay on the balls of your feet.',
+        recommendedDrill: 'Run 3 sets of 10-step Six-Direction XR Footwork drills.',
+      });
+    }
+
+    const sevRank = { HIGH: 0, MEDIUM: 1, LOW: 2 };
+    mistakes.sort((a, b) => sevRank[a.severity] - sevRank[b.severity] || b.occurrenceCount - a.occurrenceCount);
+    const topMistakes = mistakes.slice(0, 8);
+
+    const smashPct = actionBreakdown.SMASH?.sharePct || 0;
+    const lungePct = actionBreakdown.LUNGE?.sharePct || 0;
+    const defPct = actionBreakdown.DEFENSIVE_STANCE?.sharePct || 0;
+    let playingStyle = 'All-Round Rally Player';
+    let playingStyleSummary = `Balanced mix of overhead, net, and defensive phases (posture ${postureScore}/100).`;
+    if (smashPct >= 34) {
+      playingStyle = 'Aggressive Overhead Attacker';
+      playingStyleSummary = `Frequent overhead striking (${smashPct}% of frames). Focus on peak contact height and balance.`;
+    } else if (lungePct >= 30) {
+      playingStyle = 'Net-Control & Lunge Player';
+      playingStyleSummary = `Frequent net-approach lunges (${lungePct}%). Keep lead knee aligned and torso upright.`;
+    } else if (defPct >= 48) {
+      playingStyle = 'Counter-Punching Defender';
+      playingStyleSummary = `Strong defensive ready discipline (${defPct}%). Stay low and springy to convert blocks into drives.`;
+    }
+
+    const overallScore = round2(clamp(postureScore * 0.62 + movementActivityScore * 0.2 + recoveryBalanceScore * 0.18, 0, 100));
+    const strengths = Object.entries(strengthCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([k, cnt]) => {
+        const [st, lbl] = k.split(':');
+        return `Consistent ${lbl} alignment during ${stanceLabels[st]} (${cnt} strong frames).`;
+      });
+
+    const practicePlan = [
+      topMistakes[0]
+        ? `1. Priority Technical Fix: ${topMistakes[0].recommendedDrill}`
+        : '1. Maintain Form Under Speed: Run Advanced XR Footwork drills.',
+      topMistakes[1]
+        ? `2. Secondary Correction: ${topMistakes[1].recommendedDrill}`
+        : '2. Reaction Sharpening: Target <320ms initiation in Reaction Trainer.',
+      `3. Consistency Check (${playingStyle}): Review highlighted timestamps and re-upload an updated clip to track gains.`,
+    ];
+
+    let savedSessionId = null;
+    if (req.saveSession) {
+      const saved = appendSession({
+        playerId: req.playerId,
+        trainingType: 'VIDEO_ANALYSIS',
+        difficulty: req.difficulty || 'INTERMEDIATE',
+        dataSource: req.dataSource || 'CAMERA',
+        durationSeconds: Math.max(1, req.videoDurationSeconds || 10),
+        postureScore,
+        courtCoveragePct: recoveryBalanceScore,
+        summaryFeedback: `${playingStyle} (Overall ${overallScore}/100). ${topMistakes[0] ? `Top fix: ${topMistakes[0].title}` : 'Clean mechanics!'}`,
+        detailsJson: JSON.stringify({ videoTitle: title, overallScore, playingStyle, mistakesCount: topMistakes.length }),
+      });
+      savedSessionId = saved.id;
+    }
+
+    return {
+      videoTitle: title,
+      overallScore,
+      playingStyle,
+      playingStyleSummary,
+      totalFramesAnalyzed: totalFrames,
+      validFramesCount: validFrames,
+      lowConfidenceFramesCount: lowConf,
+      averageConfidence: avgConf,
+      postureScore,
+      movementActivityScore,
+      recoveryBalanceScore,
+      actionBreakdown,
+      mistakes: topMistakes,
+      strengths,
+      practicePlan,
+      dataSource: req.dataSource || 'CAMERA',
+      savedSessionId,
+    };
+  },
+
   getSessions: async ({ playerId, trainingType, dataSource } = {}) => {
     return loadSessions().filter((s) => {
       if (playerId && s.playerId !== Number(playerId)) return false;

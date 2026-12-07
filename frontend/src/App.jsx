@@ -3,6 +3,7 @@ import { BrowserRouter, HashRouter, Routes, Route, Navigate } from 'react-router
 import { AppProvider } from './context/AppContext';
 import Layout from './components/Layout';
 import HomePage from './pages/HomePage';
+import VideoAnalysisPage from './pages/VideoAnalysisPage';
 import ArFootworkPage from './pages/ArFootworkPage';
 import PostureAnalysisPage from './pages/PostureAnalysisPage';
 import ReactionTrainerPage from './pages/ReactionTrainerPage';
@@ -23,6 +24,7 @@ export default function App() {
         <Layout>
           <Routes>
             <Route path="/" element={<HomePage />} />
+            <Route path="/video-analysis" element={<VideoAnalysisPage />} />
             <Route path="/xr-footwork" element={<ArFootworkPage />} />
             <Route path="/ar-footwork" element={<Navigate to="/xr-footwork" replace />} />
             <Route path="/posture" element={<PostureAnalysisPage />} />

@@ -219,6 +219,47 @@ export function extractGroundAnchor(landmarks, minConfidence = 0.45) {
 }
 
 /**
+ * Classifies the badminton phase/action in a single video frame using real landmark geometry.
+ */
+export function classifyBadmintonAction(landmarks, angles, dominantHand = 'RIGHT', wristSpeed = 0) {
+  if (!landmarks || !angles) return 'DEFENSIVE_STANCE';
+  const isRight = dominantHand !== 'LEFT';
+  const rShoulder = landmarks[isRight ? LANDMARK_INDEX.RIGHT_SHOULDER : LANDMARK_INDEX.LEFT_SHOULDER];
+  const rWrist = landmarks[isRight ? LANDMARK_INDEX.RIGHT_WRIST : LANDMARK_INDEX.LEFT_WRIST];
+  const nose = landmarks[LANDMARK_INDEX.NOSE];
+
+  const wristAboveShoulder = rWrist && rShoulder && rWrist.y < rShoulder.y - 0.04;
+  const wristNearOrAboveHead = rWrist && nose && rWrist.y < nose.y + 0.05;
+
+  // Overhead smash / clear preparation or strike
+  if (
+    wristNearOrAboveHead ||
+    (wristAboveShoulder && (angles.shoulderElevation ?? 0) >= 102)
+  ) {
+    return 'SMASH';
+  }
+
+  // Net lunge (deep knee flexion or wide split with lower hip)
+  if (
+    (angles.kneeAngle !== null && angles.kneeAngle <= 122) ||
+    ((angles.hipAngle !== null && angles.hipAngle <= 122) && (angles.stanceWidthRatio ?? 0) >= 1.35)
+  ) {
+    return 'LUNGE';
+  }
+
+  // Service posture (upright knees, controlled low shoulder, minimal fast motion)
+  if (
+    (angles.kneeAngle !== null && angles.kneeAngle >= 152) &&
+    (angles.shoulderElevation !== null && angles.shoulderElevation <= 62) &&
+    wristSpeed < 0.08
+  ) {
+    return 'SERVE';
+  }
+
+  return 'DEFENSIVE_STANCE';
+}
+
+/**
  * Provides clean simulated pose presets for Demonstration Mode (clearly marked SIMULATED).
  */
 export const DEMO_POSTURE_PROFILES = {

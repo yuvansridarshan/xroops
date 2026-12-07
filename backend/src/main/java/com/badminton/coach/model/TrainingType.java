@@ -6,7 +6,8 @@ public enum TrainingType {
     FOOTWORK,
     POSTURE,
     REACTION,
-    COURT_COVERAGE;
+    COURT_COVERAGE,
+    VIDEO_ANALYSIS;
 
     public static TrainingType fromString(String value) {
         if (value == null || value.isBlank()) {

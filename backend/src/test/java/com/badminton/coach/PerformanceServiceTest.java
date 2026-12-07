@@ -25,12 +25,14 @@ class PerformanceServiceTest {
     @Test
     void aggregatesDashboardMetricsAcrossAllTrainingModules(@TempDir Path tempDir) {
         DatabaseManager db = new DatabaseManager(tempDir.resolve("svc_test.db").toString());
+        PostureAnalyzer postureAnalyzer = new PostureAnalyzer();
         PerformanceService service = new PerformanceService(
                 db,
                 new FootworkAnalyzer(),
-                new PostureAnalyzer(),
+                postureAnalyzer,
                 new ReactionTimeAnalyzer(),
                 new CourtCoverageAnalyzer(),
+                new VideoMatchAnalyzer(postureAnalyzer),
                 new ObjectMapper()
         );
 

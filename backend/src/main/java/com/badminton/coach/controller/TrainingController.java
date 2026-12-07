@@ -11,6 +11,8 @@ import com.badminton.coach.dto.PostureDtos.PostureAnalysisRequest;
 import com.badminton.coach.dto.PostureDtos.PostureAnalysisResult;
 import com.badminton.coach.dto.ReactionDtos.ReactionAnalysisRequest;
 import com.badminton.coach.dto.ReactionDtos.ReactionAnalysisResult;
+import com.badminton.coach.dto.VideoDtos.VideoAnalysisRequest;
+import com.badminton.coach.dto.VideoDtos.VideoAnalysisResult;
 import com.badminton.coach.model.Player;
 import com.badminton.coach.model.TrainingSession;
 import com.badminton.coach.service.PerformanceService;
@@ -93,6 +95,11 @@ public class TrainingController {
     @PostMapping("/training/coverage/analyze")
     public CourtCoverageResult evaluateCoverage(@Valid @RequestBody CourtCoverageRequest payload) {
         return coachService.analyzeCourtCoverage(payload);
+    }
+
+    @PostMapping("/training/video/analyze")
+    public VideoAnalysisResult evaluateVideo(@Valid @RequestBody VideoAnalysisRequest payload) {
+        return coachService.analyzeVideo(payload);
     }
 
     // Session history & dashboard endpoints

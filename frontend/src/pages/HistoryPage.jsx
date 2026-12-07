@@ -139,6 +139,7 @@ export default function HistoryPage() {
           className="rounded-xl border border-slate-700 bg-obsidian-850 px-3 py-1.5 text-xs text-slate-100 focus:border-neon-500 focus:outline-none"
         >
           <option value="ALL">All Training Types</option>
+          <option value="VIDEO_ANALYSIS">AI Video Coach</option>
           <option value="FOOTWORK">XR Footwork</option>
           <option value="POSTURE">AI Posture</option>
           <option value="REACTION">Reaction Time</option>

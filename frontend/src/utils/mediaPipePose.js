@@ -1,6 +1,50 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 
 let landmarkerPromise = null;
+let imageLandmarkerPromise = null;
+
+/**
+ * Lazily initializes MediaPipe PoseLandmarker in IMAGE mode for seeking/analyzing uploaded video frames
+ * without monotonic timestamp constraints.
+ */
+export async function getImagePoseLandmarker() {
+  if (!imageLandmarkerPromise) {
+    imageLandmarkerPromise = (async () => {
+      const vision = await FilesetResolver.forVisionTasks(
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm'
+      );
+      try {
+        return await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+            delegate: 'GPU',
+          },
+          runningMode: 'IMAGE',
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.4,
+          minPosePresenceConfidence: 0.4,
+        });
+      } catch {
+        return await PoseLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+            delegate: 'CPU',
+          },
+          runningMode: 'IMAGE',
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.4,
+          minPosePresenceConfidence: 0.4,
+        });
+      }
+    })().catch((err) => {
+      imageLandmarkerPromise = null;
+      throw err;
+    });
+  }
+  return imageLandmarkerPromise;
+}
 
 /**
  * Lazily initializes MediaPipe PoseLandmarker locally in the browser (WASM + GPU/CPU delegate).

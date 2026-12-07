@@ -6,7 +6,12 @@ A complete, low-cost, mobile-friendly badminton training application combining *
 
 ## Core Modules
 
-1. **XR Footwork Trainer (`/xr-footwork`)**
+1. **AI Video Gameplay Coach (`/video-analysis`)**
+   - Upload any local badminton match or practice recording (`.mp4`, `.mov`, `.webm`) directly from your phone or computer.
+   - Runs frame-by-frame **MediaPipe Pose** locally in the browser to extract joint angles, stroke/stance phases (`SMASH`, `LUNGE`, `SERVE`, `DEFENSIVE_STANCE`), and court movement.
+   - Sends the extracted pose timeline to Java's `VideoMatchAnalyzer` (`POST /api/training/video/analyze`) to identify your **Playing Style**, **overall score**, **all recurring mistakes with clickable video timestamps**, **why each mistake hurts your game**, **exact biomechanical corrections**, and a **personalized practice plan**.
+
+2. **XR Footwork Trainer (`/xr-footwork`)**
    - Manual 4-corner perspective court calibration (`6.1m × 6.7m` BWF half-court) with assisted court-line detection.
    - Real-time **Three.js + WebXR** 3D virtual footprints, directional arrows, and target pads with automatic **3D camera-overlay fallback** on non-ARCore/desktop browsers.
    - Six-direction badminton footwork training (Front-Left, Front-Right, Mid-Left, Mid-Right, Rear-Left, Rear-Right) with Beginner, Intermediate, and Advanced tiers.

@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   Home,
+  Video,
   Footprints,
   ScanEye,
   Zap,
@@ -16,6 +17,7 @@ import { useApp } from '../context/AppContext';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', shortLabel: 'Home', icon: Home },
+  { to: '/video-analysis', label: 'Video Coach', shortLabel: 'Video AI', icon: Video },
   { to: '/xr-footwork', label: 'XR Footwork', shortLabel: 'XR Drill', icon: Footprints },
   { to: '/posture', label: 'AI Posture', shortLabel: 'Posture', icon: ScanEye },
   { to: '/reaction', label: 'Reaction', shortLabel: 'Reaction', icon: Zap },
@@ -153,7 +155,7 @@ export default function Layout({ children }) {
       {/* Mobile Bottom Navigation */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-800 bg-obsidian-900/95 backdrop-blur-xl px-1 py-1.5">
         <div className="grid grid-cols-5 gap-1">
-          {[NAV_ITEMS[0], NAV_ITEMS[1], NAV_ITEMS[2], NAV_ITEMS[3], NAV_ITEMS[5]].map(
+          {[NAV_ITEMS[0], NAV_ITEMS[1], NAV_ITEMS[2], NAV_ITEMS[3], NAV_ITEMS[6]].map(
             ({ to, shortLabel, icon: Icon }) => (
               <NavLink
                 key={to}

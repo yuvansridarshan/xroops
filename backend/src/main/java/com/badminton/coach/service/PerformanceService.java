@@ -5,6 +5,7 @@ import com.badminton.coach.analyzer.FootworkAnalyzer;
 import com.badminton.coach.analyzer.PerformanceAnalyzer;
 import com.badminton.coach.analyzer.PostureAnalyzer;
 import com.badminton.coach.analyzer.ReactionTimeAnalyzer;
+import com.badminton.coach.analyzer.VideoMatchAnalyzer;
 import com.badminton.coach.database.DatabaseManager;
 import com.badminton.coach.dto.CoverageDtos.CourtCoverageRequest;
 import com.badminton.coach.dto.CoverageDtos.CourtCoverageResult;
@@ -18,6 +19,8 @@ import com.badminton.coach.dto.PostureDtos.PostureAnalysisRequest;
 import com.badminton.coach.dto.PostureDtos.PostureAnalysisResult;
 import com.badminton.coach.dto.ReactionDtos.ReactionAnalysisRequest;
 import com.badminton.coach.dto.ReactionDtos.ReactionAnalysisResult;
+import com.badminton.coach.dto.VideoDtos.VideoAnalysisRequest;
+import com.badminton.coach.dto.VideoDtos.VideoAnalysisResult;
 import com.badminton.coach.exception.ResourceNotFoundException;
 import com.badminton.coach.exception.ValidationException;
 import com.badminton.coach.model.DataSourceType;
@@ -52,6 +55,7 @@ public class PerformanceService {
     private final PostureAnalyzer postureAnalyzer;
     private final ReactionTimeAnalyzer reactionTimeAnalyzer;
     private final CourtCoverageAnalyzer courtCoverageAnalyzer;
+    private final VideoMatchAnalyzer videoMatchAnalyzer;
     private final ObjectMapper objectMapper;
 
     public PerformanceService(
@@ -60,6 +64,7 @@ public class PerformanceService {
             PostureAnalyzer postureAnalyzer,
             ReactionTimeAnalyzer reactionTimeAnalyzer,
             CourtCoverageAnalyzer courtCoverageAnalyzer,
+            VideoMatchAnalyzer videoMatchAnalyzer,
             ObjectMapper objectMapper
     ) {
         this.databaseManager = databaseManager;
@@ -67,12 +72,13 @@ public class PerformanceService {
         this.postureAnalyzer = postureAnalyzer;
         this.reactionTimeAnalyzer = reactionTimeAnalyzer;
         this.courtCoverageAnalyzer = courtCoverageAnalyzer;
+        this.videoMatchAnalyzer = videoMatchAnalyzer;
         this.objectMapper = objectMapper;
     }
 
     public List<String> getRegisteredAnalyzers() {
         List<PerformanceAnalyzer<?, ?>> analyzers = List.of(
-                footworkAnalyzer, postureAnalyzer, reactionTimeAnalyzer, courtCoverageAnalyzer
+                footworkAnalyzer, postureAnalyzer, reactionTimeAnalyzer, courtCoverageAnalyzer, videoMatchAnalyzer
         );
         return analyzers.stream().map(PerformanceAnalyzer::getAnalyzerName).toList();
     }
@@ -300,6 +306,46 @@ public class PerformanceService {
                 result.frequentlyCoveredAreas(),
                 result.weakAreas(),
                 result.suggestions(),
+                result.dataSource(),
+                savedId
+        );
+    }
+
+    public VideoAnalysisResult analyzeVideo(VideoAnalysisRequest request) {
+        VideoAnalysisResult result = videoMatchAnalyzer.analyze(request);
+
+        Long savedId = null;
+        if (request.saveSession() && result.validFramesCount() > 0) {
+            Long playerId = resolvePlayerId(request.playerId());
+            TrainingSession session = new TrainingSession();
+            session.setPlayerId(playerId);
+            session.setTrainingType(TrainingType.VIDEO_ANALYSIS);
+            session.setDifficulty(DifficultyLevel.fromString(request.difficulty()));
+            session.setDataSource(DataSourceType.fromString(result.dataSource()));
+            session.setDurationSeconds(Math.max(1, request.videoDurationSeconds()));
+            session.setPostureScore(result.postureScore());
+            session.setCourtCoveragePct(result.recoveryBalanceScore());
+            session.setSummaryFeedback(String.join(" ", videoMatchAnalyzer.generateCoachingFeedback(result)));
+            session.setDetailsJson(toJson(result));
+            savedId = databaseManager.saveSession(session).getId();
+        }
+
+        return new VideoAnalysisResult(
+                result.videoTitle(),
+                result.overallScore(),
+                result.playingStyle(),
+                result.playingStyleSummary(),
+                result.totalFramesAnalyzed(),
+                result.validFramesCount(),
+                result.lowConfidenceFramesCount(),
+                result.averageConfidence(),
+                result.postureScore(),
+                result.movementActivityScore(),
+                result.recoveryBalanceScore(),
+                result.actionBreakdown(),
+                result.mistakes(),
+                result.strengths(),
+                result.practicePlan(),
                 result.dataSource(),
                 savedId
         );
